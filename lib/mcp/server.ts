@@ -866,7 +866,7 @@ export async function handleMessage(msg: RpcMessage, ctx: Ctx): Promise<object |
         return reply({
           protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
           capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
-          serverInfo: { name: 'emailsy-cms', title: 'Mise', version: '0.3.0' },
+          serverInfo: { name: 'mise-dam', title: 'Mise DAM', version: '0.4.0', websiteUrl: 'https://misedam.com' },
           instructions: INSTRUCTIONS,
         });
       }
