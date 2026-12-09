@@ -116,7 +116,7 @@ If the text is too small to read, say so and ask the user for the copy rather th
 
 Images in email HTML, templates and attached files. When the user shares email HTML, an ESP template or export, or image files while working on a design system, a migration or a campaign, they often want those images kept in their brand library. Offer it in one sentence ("Want me to add these N images to Mise?"); import straight away only if the user asks or has said to always do it. Then:
 - Images referenced in HTML: collect the unique https image URLs (img src, background images, srcset; skip tracking pixels and spacers of 1-2 px) and pass them to import_from_urls. Mise fetches them itself, so it works even when you have no network access.
-- Attached files: upload_files with each file's content as base64.
+- Attached files: if you can run commands with network access, create_upload_urls and send each file with curl. Otherwise call get_upload_link (with the folder and how many files) and give the user the link: they drag the files in once. Don't type photos out as base64; upload_files is for small files only.
 - Put them in a folder named after the email, campaign or brand, so the user can find them.
 - Which workspace: the one whose brand matches the email (sender domain, brand name or logo). If the user has one workspace, use it. Otherwise ask.
 - Afterwards, say in one line how many were added and that Mise is tagging them and writing alt text. If the same images are already in the library, Mise flags the duplicates in the review queue.
@@ -406,7 +406,7 @@ async function blockImages(ctx: Ctx, a: AssetRow) {
 
 // What each writing tool needs (lib/roles.ts). Reading tools need only membership.
 const TOOL_LEVEL: Record<string, keyof typeof can> = {
-  generate_image: 'add', generate_video: 'add', add_generated_asset: 'add', import_from_urls: 'add', upload_files: 'add', get_upload_link: 'add', record_figma_placement: 'add',
+  generate_image: 'add', generate_video: 'add', add_generated_asset: 'add', import_from_urls: 'add', upload_files: 'add', create_upload_urls: 'add', get_upload_link: 'add', record_figma_placement: 'add',
   save_brand_kit: 'manage', brand_kit_from_website: 'manage', approve_assets: 'manage', delete_assets: 'manage', resolve_review_item: 'manage',
   update_asset: 'manage', move_to_folder: 'manage', create_collection: 'manage', delete_folder_or_collection: 'manage', edit_image: 'manage',
   revert_asset: 'manage', create_share_link: 'manage', update_share_link: 'manage', save_portal: 'manage',
@@ -464,7 +464,8 @@ export const ANNOTATIONS: Record<string, Hints> = {
   list_versions: R('List an asset’s versions'),
   list_share_links: R('List share links'),
   list_portals: R('List brand portals'),
-  get_upload_link: R('Get an upload link'),
+  get_upload_link: W('Get a drop link for the user'),
+  create_upload_urls: W('Get an upload URL'),
   push_image_to_figma: W('Send an image to Figma', { destructiveHint: true, openWorldHint: true }),
   record_figma_placement: W('Record where a block is in Figma', { idempotentHint: true }),
   save_brand_kit: W('Save the brand kit', { destructiveHint: true }),

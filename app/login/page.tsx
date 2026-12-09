@@ -22,7 +22,7 @@ export default function LoginPage() {
   const [oauthNext, setOauthNext] = useState('');
   useEffect(() => {
     const n = new URLSearchParams(window.location.search).get('next') || '';
-    if (/^\/oauth\/authorize\?[^#]*$/.test(n)) setOauthNext(n);
+    if (/^\/(oauth\/authorize|drop)\?[^#]*$/.test(n)) setOauthNext(n);
   }, []);
   const nextQs = new URLSearchParams(intent as Record<string, string>).toString();
   const nextPath = oauthNext || (nextQs ? `/?${nextQs}` : '');
@@ -93,6 +93,7 @@ export default function LoginPage() {
               ? <>Create your account or sign in, then upgrade securely with Stripe, billed yearly per brand.{siteHost ? <> Then Mise reads <b>{siteHost}</b> and builds your brand kit.</> : null}</>
               : siteHost
               ? <>Create your account or sign in. Then Mise reads <b>{siteHost}</b>, builds your brand kit and makes your first designs from it.</>
+              : oauthNext.startsWith('/drop') ? <>Sign in to add your files to Mise.</>
               : oauthNext ? <>Sign in or create your account to connect Mise to Claude.</>
               : intent.connect === 'claude' ? <>Create your account or sign in, and your connector link for Claude is one click away.</>
               : <>Free, no card needed. Continue with Google or your work email and we&apos;ll create your account. Already use Mise? The same buttons sign you in.</>}</p>

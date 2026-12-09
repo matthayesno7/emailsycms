@@ -46,7 +46,7 @@ Any tool that supports MCP connectors over HTTP (for example Cursor or Codex) ca
 If your team designs in Figma, add the **Figma** connector too (from Claude's connector directory, or `claude mcp add -s user --transport http figma https://mcp.figma.com/mcp` in Claude Code, then sign in through `/mcp`). See [Using Mise with Figma](figma).
 
 ## 4. Bring in images from emails and files
-Share an email's HTML, an ESP template or image files in a chat and Claude offers to add the images to your Mise library: it imports them into a folder, and Mise tags them, writes alt text and checks them against your brand kit. Images linked from HTML are fetched by Mise itself; files you attach in the chat are uploaded directly (up to 20 files and 25 MB at a time; use the upload link for bigger batches). Say "always add images to Mise" and Claude will do it without asking.
+Share an email's HTML, an ESP template or image files in a chat and Claude offers to add the images to your Mise library: it imports them into a folder, and Mise tags them, writes alt text and checks them against your brand kit. Images linked from HTML are fetched by Mise itself. For files you attach in a chat, Claude gives you a drop link for the right brand and folder: drag them in once and they're added. In Claude Code (or a chat where Claude can run code with network access), Claude uploads attached files itself. Say "always add images to Mise" and Claude will do it without asking.
 
 ## 5. Try it
 In a new chat, ask: "Show me my Mise brand kit." Then try "Make a LinkedIn post for our new arrivals and save it to Mise."

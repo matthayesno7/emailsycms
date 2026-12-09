@@ -17,6 +17,7 @@ import { lifecyclePatch } from '../lifecycle';
 import { MAX_IMAGE_BYTES, MAX_IMPORT_BYTES } from '../plans';
 import { planOf } from '../billing';
 import { uploadEmailCopy } from '../uploadEmailCopy';
+import { signUpload } from '../uploadToken';
 
 export type MoreCtx = Ctx & { db?: SupabaseClient; appUrl?: string };
 
@@ -188,7 +189,7 @@ export const MORE_TOOLS = [
   },
   {
     name: 'upload_files',
-    description: 'Add image or video files to a workspace from their content: pass each file as base64 (up to 20 files and 25 MB per call). Use for files the user attached in the chat or files Claude made. PNG, JPEG, WebP, GIF, SVG, MP4 and WebM; the type is read from the file itself. They’re organised automatically (tags, alt text, brand check). Optional folder.',
+    description: 'Add small files to a workspace by sending their content as base64: up to 100 KB per file and 500 KB per call, e.g. an SVG or icon whose bytes you already have as text. For photos and anything larger use create_upload_urls (when you can run commands with network access) or get_upload_link (the user drops the files in). PNG, JPEG, WebP, GIF, SVG, MP4 and WebM; the type is read from the file. Organised automatically (tags, alt text, brand check). Optional folder.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -212,9 +213,14 @@ export const MORE_TOOLS = [
     },
   },
   {
+    name: 'create_upload_urls',
+    description: 'Get a signed upload URL for a workspace (valid for one hour) so files on a machine you can run commands on go straight into Mise at full size, e.g. files attached in the chat when you have a code sandbox with network access, or files in Claude Code. Send each file as the raw request body: curl -X PUT --data-binary @hero.jpg "<upload_url>?filename=hero.jpg". Each upload returns the new asset id. Organised automatically (tags, alt text, brand check). If the upload can’t reach Mise (no network access), use get_upload_link instead.',
+    inputSchema: { type: 'object', properties: { workspace_id: ws, folder: { type: 'string', description: 'Folder name; made if needed.' } }, required: ['workspace_id'], additionalProperties: false },
+  },
+  {
     name: 'get_upload_link',
-    description: 'A link to the brand’s library in Mise where the user can drop files or whole folders from their computer, for anything too big or too many for upload_files.',
-    inputSchema: { type: 'object', properties: { workspace_id: ws }, required: ['workspace_id'], additionalProperties: false },
+    description: 'A link for the user to open: a drop zone for this brand (and folder, if given) where they drag in files from their computer, valid for one hour. Use it when you can’t send the files yourself, e.g. photos attached in a chat without a sandbox that can reach Mise.',
+    inputSchema: { type: 'object', properties: { workspace_id: ws, folder: { type: 'string', description: 'Folder name; made if needed.' }, count: { type: 'number', description: 'How many files you’re asking the user to drop, shown on the page.' } }, required: ['workspace_id'], additionalProperties: false },
   },
   // ---------- set up ----------
   {
@@ -244,13 +250,16 @@ export const MORE_INSTRUCTIONS = `Running Mise from Claude (people don't need to
 - Organise: update_asset, move_to_folder, list_folders, create_collection. Find files with list_assets (query is matched by meaning; since, folder_id and collection_id narrow it).
 - Edit: edit_image for uploaded photos and product photos (crop to a named size, resize, rotate). Designs made in Create are edited in Mise's Create editor (give the user the asset's Mise link); designs made in Figma are edited in Figma and saved back with add_generated_asset and replaces_asset_id. list_versions and revert_asset undo changes.
 - Share: create_share_link, update_share_link, list_share_links, list_portals, save_portal. Confirm what goes out before creating or publishing, then give the user the link.
-- Bring things in: import_from_urls for https links (including the images in email HTML or an ESP template); upload_files for files attached in the chat; get_upload_link for large batches or whole folders on the user's computer.
+- Bring things in: import_from_urls for https links (including the images in email HTML or an ESP template). For files (attached in the chat, or on a machine you can run commands on): if you can run commands with network access, create_upload_urls and send each file with curl; otherwise get_upload_link with the folder and count, and give the user the link (one drag, then they're in). upload_files only for small files (under 100 KB) whose content you already have as text. Never try to type out a photo as base64.
 - Set up: create_brand, brand_kit_from_website, approve_brand_kit (only when the user approves), invite_teammate.
 - Regular jobs ("every Monday…", "when new products arrive…") run as a scheduled task in Claude that uses these tools, e.g. list_assets with since for what's new, then get_review_queue.`;
 
 // ---------- storing files (import_from_urls and upload_files) ----------
+// upload_files carries files inside the request as base64, which only works for small files
+// (Claude has to write every character). Photos go through create_upload_urls or the drop link.
 export const MAX_UPLOAD_FILES = 20;
-export const MAX_UPLOAD_TOTAL = 25_000_000;
+export const MAX_INLINE_FILE = 100_000;
+export const MAX_UPLOAD_TOTAL = 500_000;
 const TYPE_BY_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm' };
 
 // Work out a file's type from its first bytes, so a wrong or missing mime type doesn't matter.
@@ -266,7 +275,7 @@ export function sniffType(buf: Buffer): string | null {
   return null;
 }
 
-async function storeFile(
+export async function storeFile(
   ctx: MoreCtx, db: SupabaseClient, workspaceId: string,
   f: { buf: Buffer; type: string; filename: string; folderId: string | null; kind?: string; provenance: Record<string, any> },
 ): Promise<{ id: string; name: string } | { error: string }> {
@@ -756,8 +765,9 @@ export async function callMoreTool(name: string, args: Record<string, any>, ctx:
         if (!raw) { failed.push({ filename, why: 'data_base64 is empty' }); continue; }
         if (!/^[A-Za-z0-9+/_-]+=*$/.test(raw)) { failed.push({ filename, why: 'data_base64 is not valid base64' }); continue; }
         const buf = Buffer.from(raw, 'base64');
+        if (buf.length > MAX_INLINE_FILE) { failed.push({ filename, why: `${Math.round(buf.length / 1000)} KB is too big to send inline (limit ${MAX_INLINE_FILE / 1000} KB). Use create_upload_urls if you can run commands with network access, otherwise get_upload_link for the user to drop it in.` }); continue; }
         total += buf.length;
-        if (total > MAX_UPLOAD_TOTAL) { failed.push({ filename, why: `over the ${Math.round(MAX_UPLOAD_TOTAL / 1e6)} MB limit for one call; send it in another call` }); continue; }
+        if (total > MAX_UPLOAD_TOTAL) { failed.push({ filename, why: `over the ${MAX_UPLOAD_TOTAL / 1000} KB limit for one call; send it in another call` }); continue; }
         const r = await storeFile(ctx, db, w.ws.id, {
           buf, type: sniffType(buf) || String(f?.mime_type || ''), filename, folderId, kind: args.kind,
           provenance: { via: 'claude_upload', filename, at: new Date().toISOString() },
@@ -766,10 +776,28 @@ export async function callMoreTool(name: string, args: Record<string, any>, ctx:
       }
       return text({ ok: !!added.length, added, failed, note: added.length ? 'Mise is organising them now (tags, alt text, brand check). New possible duplicates show up in the review queue.' : undefined });
     }
+    case 'create_upload_urls': {
+      const w = await workspace(ctx, args.workspace_id);
+      if ('error' in w) return toolError(w.error);
+      let folderId: string | null = null;
+      if (args.folder) { const f = await folderFor(ctx, w.ws.id, undefined, args.folder); if ('error' in f) return toolError(f.error); folderId = f.id; }
+      const { token, expires_at } = signUpload(ctx.userId, w.ws.id, folderId);
+      const upload_url = link(ctx, `api/upload/${token}`);
+      return text({
+        upload_url, expires_at, method: 'PUT (or POST), raw file as the body, ?filename= for its name',
+        example: `curl -sS -X PUT --data-binary @"hero.jpg" "${upload_url}?filename=hero.jpg"`,
+        limits: 'Up to 50 MB per image, larger for video. PNG, JPEG, WebP, GIF, SVG, MP4, WebM.',
+        if_it_fails: 'A network or proxy error means your environment can’t reach Mise: call get_upload_link and give the user that link instead.',
+      });
+    }
     case 'get_upload_link': {
       const w = await workspace(ctx, args.workspace_id);
       if ('error' in w) return toolError(w.error);
-      return text({ url: link(ctx, `?brand=${w.ws.id}`), how_to: `Open the link and drop files or whole folders onto ${w.ws.name}’s library. Mise sizes and organises them.` });
+      let folderId: string | null = null, folderName = '';
+      if (args.folder) { const f = await folderFor(ctx, w.ws.id, undefined, args.folder); if ('error' in f) return toolError(f.error); folderId = f.id; folderName = String(args.folder).trim().slice(0, 60); }
+      const { token, expires_at } = signUpload(ctx.userId, w.ws.id, folderId);
+      const n = Number.isInteger(args.count) && args.count > 0 && args.count < 1000 ? `&n=${args.count}` : '';
+      return text({ url: link(ctx, `drop?t=${encodeURIComponent(token)}${n}`), expires_at, how_to: `Open the link and drag the files in. They go into ${w.ws.name}${folderName ? ` › ${folderName}` : ''}, and Mise tags them and writes alt text. Valid for an hour.` });
     }
     case 'create_brand': {
       const db = need(ctx);
