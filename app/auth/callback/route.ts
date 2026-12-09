@@ -21,6 +21,8 @@ export async function GET(request: Request) {
       // A brand-new account: the welcome email and a note to Matt (once; never holds up sign-in).
       const { data: { user } } = await supabase.auth.getUser();
       if (user) void onSignIn(user.id, request.headers.get('cf-ipcountry'));
+      // Connecting Mise from Claude: back to the consent screen.
+      if (/^\/oauth\/authorize\?[^#]*$/.test(next)) return NextResponse.redirect(`${origin}${next}`);
       // From the landing page: /?site=…&plan=…&connect=… (nothing else is allowed through).
       if (/^\/\?(?:(?:site|plan|connect)=[^&#]*&?){1,3}$/.test(next)) return NextResponse.redirect(`${origin}${next}`);
       return NextResponse.redirect(`${origin}/`);

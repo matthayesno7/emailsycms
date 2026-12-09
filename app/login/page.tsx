@@ -18,8 +18,15 @@ export default function LoginPage() {
       try { localStorage.setItem('mise.signup', JSON.stringify({ ...it, at: Date.now() })); } catch {}
     }
   }, []);
+  // Connecting Mise from Claude: the consent screen to come back to (only that path is accepted).
+  const [oauthNext, setOauthNext] = useState('');
+  useEffect(() => {
+    const n = new URLSearchParams(window.location.search).get('next') || '';
+    if (/^\/oauth\/authorize\?[^#]*$/.test(n)) setOauthNext(n);
+  }, []);
   const nextQs = new URLSearchParams(intent as Record<string, string>).toString();
-  const callback = () => `${window.location.origin}/auth/callback${nextQs ? `?next=${encodeURIComponent(`/?${nextQs}`)}` : ''}`;
+  const nextPath = oauthNext || (nextQs ? `/?${nextQs}` : '');
+  const callback = () => `${window.location.origin}/auth/callback${nextPath ? `?next=${encodeURIComponent(nextPath)}` : ''}`;
   // From the pricing page's Pro button (?plan=pro, or pro-year for yearly): straight to checkout after sign-in.
   const pro = !!intent.plan && /pro/i.test(intent.plan);
   const yearly = pro; // Pro is billed yearly only
@@ -43,7 +50,7 @@ export default function LoginPage() {
     const supabase = createClient();
     supabase.auth.setSession({ access_token, refresh_token }).then(({ error }) => {
       if (error) { setError(error.message); setState('error'); return; }
-      window.location.replace(nextQs ? `/?${nextQs}` : '/');
+      window.location.replace(nextPath || '/');
     });
   }, []);
 
@@ -86,6 +93,7 @@ export default function LoginPage() {
               ? <>Create your account or sign in, then upgrade securely with Stripe, billed yearly per brand.{siteHost ? <> Then Mise reads <b>{siteHost}</b> and builds your brand kit.</> : null}</>
               : siteHost
               ? <>Create your account or sign in. Then Mise reads <b>{siteHost}</b>, builds your brand kit and makes your first designs from it.</>
+              : oauthNext ? <>Sign in or create your account to connect Mise to Claude.</>
               : intent.connect === 'claude' ? <>Create your account or sign in, and your connector link for Claude is one click away.</>
               : <>Free, no card needed. Continue with Google or your work email and we&apos;ll create your account. Already use Mise? The same buttons sign you in.</>}</p>
             <button className="btn wide google" type="button" onClick={google} disabled={state === 'sending'}>

@@ -54,14 +54,16 @@ export async function middleware(request: NextRequest) {
     // Keep what the landing page asked for (?site=, ?plan=, ?connect=) through sign-in.
     const keep = new URLSearchParams();
     for (const k of ['site', 'plan', 'connect']) { const v = request.nextUrl.searchParams.get(k); if (v) keep.set(k, v.slice(0, 200)); }
+    // Connecting Mise from Claude: come back to the consent screen after signing in.
+    if (path === '/oauth/authorize') keep.set('next', `${path}${request.nextUrl.search}`.slice(0, 4000));
     return NextResponse.redirect(`${publicOrigin(request)}/login${keep.toString() ? `?${keep}` : ''}`);
   }
   return response;
 }
 
 export const config = {
-  // The MCP endpoint and health check authenticate themselves; skip them here. Stripe's webhook is checked by its signature.
+  // The MCP endpoint, its OAuth endpoints and the health check authenticate themselves; skip them here. Stripe's webhook is checked by its signature.
   // .well-known is skipped so Claude's OAuth discovery gets a plain 404 (no sign-in needed), not a login redirect.
   // Public pages (share links /s, portals /p), permanent asset links (/a) and the picker's API check access themselves.
-  matcher: ['/((?!api/mcp|api/health|api/billing/webhook|api/public|api/picker|a/|s/|p/|\.well-known|_next/static|_next/image|mise.js|favicon.ico|favicon.svg|icon.svg|icon-\\d+\\.png|apple-touch-icon.png|site.webmanifest).*)'],
+  matcher: ['/((?!api/mcp|api/oauth|api/health|api/billing/webhook|api/public|api/picker|a/|s/|p/|\.well-known|_next/static|_next/image|mise.js|favicon.ico|favicon.svg|icon.svg|icon-\\d+\\.png|apple-touch-icon.png|site.webmanifest).*)'],
 };

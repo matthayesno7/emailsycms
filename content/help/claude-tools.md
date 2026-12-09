@@ -31,7 +31,7 @@ With the connector on, you can run Mise by asking Claude. It always reads your b
 | **Organise** | Rename, retag, describe, move to folders, create smart collections, set availability, licence dates and replacements. |
 | **Edit** | Crop and resize photos to named sizes, rotate, flip, and adjust brightness and saturation; list versions and restore one. |
 | **Share** | Create, change and turn off share links; create and publish portals. |
-| **Bring in** | Import images and videos from links; give you an upload link for files on your computer. |
+| **Bring in** | Import images and videos from links (including the images in email HTML and ESP templates); upload files you attach in the chat; give you an upload link for big batches on your computer. |
 | **Set up** | Create a brand (extra brands go through checkout); invite a teammate (admins and owners; with a role on Enterprise). |
 
 ## It follows your plan and role

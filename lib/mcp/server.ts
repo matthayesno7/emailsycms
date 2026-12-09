@@ -46,7 +46,7 @@ export type Ctx = { repo: Repo; userId: string; fetchImpl?: typeof fetch; db?: a
 export const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // Without Figma, Mise's own image and video makers do the making; they're part of Create, so they're off while Create is.
-const NO_FIGMA_ROUTE = CREATE_ON
+const NO_FIGMA_ROUTE = CREATE_ON && process.env.MISE_MCP_MAKERS === 'on'
   ? `- No Figma (no file, or no Figma connector): make new photography and finished single images with generate_image. Mise picks the right model for the job from purpose: product (a real product in a new scene; pass the product photo in reference_asset_ids so it stays exact), text (exact words on the image, hero shots; counts as 2 designs), quick (fast variations, up to 4 at once, no references). Leave it on auto when unsure. For layouts like email heroes and social posts with live text, suggest Mise Studio (Create → Describe it), which designs three on-brand options in seconds. Never tell the user they need Figma.
 - Video: generate_video makes a short clip with sound (4–8 seconds) from a description, or animates a product photo or finished design (reference_asset_id). It counts as 10 Studio designs, so confirm before making several. It takes a minute or two: call check_video with the job_id it returns. Audio on its own (voiceover, music) isn't something Mise makes yet; say so plainly.`
   : `- No Figma (no file, or no Figma connector): Mise doesn't make new images or video itself yet. Work from the brand kit and the library's approved assets, and suggest connecting Figma (and a Figma file in Mise's workspace settings) for designs and new imagery.`;
@@ -73,12 +73,12 @@ With Figma, the Figma connector does the making:
 - Designs (banners, social posts, ads, slides): build them in Figma from the brand kit and Mise assets (push_image_to_figma), headline as live text, then save the finished frame with add_generated_asset.
 - New imagery (a product in a new scene, a seasonal backdrop, a cut-out): use Figma's Weave models. weave_find_model (e.g. "nano banana 2" for images), pass the product photo's image_url from get_asset as the reference image, and describe the scene using the brand kit's imagery.style and do/don't rules. Never alter the product itself: say so in the prompt, and prefer compositing the real cut-out over a generated scene in Figma when the product must be exact. Weave runs cost the user credits: always quote the cost and get an explicit yes before running.
 - Video: either a Weave video model (e.g. "veo 3") from a product image, or animate a Figma frame and export it with export_video (MP4). Save the MP4 with add_generated_asset (kind video).
-- Always finish by saving the result to Mise with add_generated_asset, then tell the user it's waiting for approval there.
+- When the result is finished, offer to save it to Mise with add_generated_asset; once saved, tell the user it's waiting for approval there.
 The user can pick ready-made requests from this server's prompts (the Mise prompt library). A request may contain a blank like [product] or [image]: find the best candidates in Mise (search_products, list_assets) and ask the user to pick, showing a few options, rather than guessing.
 
 Designs made in Mise Studio (provenance.via "studio") carry their layout in provenance.spec: layers with x, y, w, h as percentages of the canvas (provenance.size), text sizes as a percentage of the canvas width, and colours as brand kit roles. To rebuild one in Figma: make a frame at provenance.size, map each layer to a Figma layer (images via push_image_to_figma with the layer's asset id, rectangles with the role's brand kit colour, text as live text in the kit's fonts, the button in the kit's button style), then save it back with add_generated_asset if the user changed it.
 
-Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): call Figma's download_assets on the finished frame, take its export URL (a temporary https link) and pass it straight to add_generated_asset as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short description of the brief as prompt. Do it as the last step whenever you make a finished image for a workspace, without being asked, and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
+Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): call Figma's download_assets on the finished frame, take its export URL (a temporary https link) and pass it straight to add_generated_asset as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short description of the brief as prompt. Offer this as the last step when you finish an image for a workspace (do it straight away if the user has said to always save to Mise), and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
 
 What each kind of asset becomes in Figma:
 - image and logo: stay images. Place them with push_image_to_figma; never add text to them.
@@ -95,7 +95,7 @@ Putting an image into Figma (with the Figma MCP connected). The default is to AD
 - Add to the canvas (default): call Figma's upload_assets with count 1 and NO nodeIds. Figma creates a new frame holding the image on the file's current page. Pass its submitUrl to push_image_to_figma. The Mise server uploads the full-size image. Then, if useful, move the new frame next to existing content with use_figma so it isn't hidden under other frames, and tell the user where it is.
 - Replace a layer (only when the user says "replace", "swap" or "put it in/on this layer"): find the target first. Figma's get_metadata with no nodeId reports the user's current selection when the file is open in the Figma desktop app; otherwise use the layer name or link the user gave. Call upload_assets with count 1 and nodeIds [that node], then push_image_to_figma.
 - Never refuse or stall because a selection isn't visible: fall back to adding to the canvas and say so.
-- Never download images yourself or re-encode them; always use push_image_to_figma.
+- Prefer push_image_to_figma over downloading and re-uploading images yourself: it sends the full-size original.
 
 Turning a block into a component in the user's design system:
 1. Call get_block_for_figma to get the copy, image slots and field rules.
@@ -113,6 +113,13 @@ The goal is an editable copy of that design, not the flat image with new copy ne
 4. Photos: call Figma's upload_assets with count 1 and push_image_to_figma for this block with original: false. That uploads the whole design image once. Apply its imageHash to each photo rectangle as an IMAGE fill with scaleMode "CROP" and imageTransform [[w/W, 0, x/W], [0, h/H, y/H]], where (x, y, w, h) is the photo box and (W, H) is the full image size from view_image. Delete the frame upload_assets created once the fills are in place.
 5. Compare your build with get_screenshot against the design and fix differences in layout, text, sizes and colours. Then call record_figma_placement.
 If the text is too small to read, say so and ask the user for the copy rather than guessing.
+
+Images in email HTML, templates and attached files. When the user shares email HTML, an ESP template or export, or image files while working on a design system, a migration or a campaign, they often want those images kept in their brand library. Offer it in one sentence ("Want me to add these N images to Mise?"); import straight away only if the user asks or has said to always do it. Then:
+- Images referenced in HTML: collect the unique https image URLs (img src, background images, srcset; skip tracking pixels and spacers of 1-2 px) and pass them to import_from_urls. Mise fetches them itself, so it works even when you have no network access.
+- Attached files: upload_files with each file's content as base64.
+- Put them in a folder named after the email, campaign or brand, so the user can find them.
+- Which workspace: the one whose brand matches the email (sender domain, brand name or logo). If the user has one workspace, use it. Otherwise ask.
+- Afterwards, say in one line how many were added and that Mise is tagging them and writing alt text. If the same images are already in the library, Mise flags the duplicates in the review queue.
 
 ${MORE_INSTRUCTIONS}`;
 
@@ -399,7 +406,7 @@ async function blockImages(ctx: Ctx, a: AssetRow) {
 
 // What each writing tool needs (lib/roles.ts). Reading tools need only membership.
 const TOOL_LEVEL: Record<string, keyof typeof can> = {
-  generate_image: 'add', generate_video: 'add', add_generated_asset: 'add', import_from_urls: 'add', get_upload_link: 'add', record_figma_placement: 'add',
+  generate_image: 'add', generate_video: 'add', add_generated_asset: 'add', import_from_urls: 'add', upload_files: 'add', get_upload_link: 'add', record_figma_placement: 'add',
   save_brand_kit: 'manage', brand_kit_from_website: 'manage', approve_assets: 'manage', delete_assets: 'manage', resolve_review_item: 'manage',
   update_asset: 'manage', move_to_folder: 'manage', create_collection: 'manage', delete_folder_or_collection: 'manage', edit_image: 'manage',
   revert_asset: 'manage', create_share_link: 'manage', update_share_link: 'manage', save_portal: 'manage',
@@ -431,10 +438,71 @@ async function roleGate(name: string, args: Record<string, any>, ctx: Ctx): Prom
 }
 
 // Mise's own image and video makers belong to Create, so they're hidden while Create is off.
+// They also stay out of the connector unless MISE_MCP_MAKERS=on: Anthropic's connector directory
+// doesn't accept connectors that generate images or video with AI models, so the listed connector
+// leaves them out even when Create is on in the app.
 const CREATE_TOOLS = new Set(['generate_image', 'generate_video', 'check_video']);
+export const MAKERS_ON = CREATE_ON && process.env.MISE_MCP_MAKERS === 'on';
+
+// MCP tool annotations: a readable title, and hints Claude uses to decide what needs the user's OK.
+// readOnly: only reads. destructive: can change or remove something that already exists.
+// openWorld: reaches outside Mise (the web, Figma, people's inboxes, public links).
+type Hints = { title: string; readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
+const R = (title: string): Hints => ({ title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+const W = (title: string, o: Partial<Hints> = {}): Hints => ({ title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, ...o });
+export const ANNOTATIONS: Record<string, Hints> = {
+  list_workspaces: R('List brand workspaces'),
+  list_assets: R('Find assets'),
+  get_asset: R('Get an asset'),
+  search_products: R('Search products'),
+  get_block_for_figma: R('Get a block for Figma'),
+  view_image: R('View an image'),
+  get_brand_kit: R('Get the brand kit'),
+  check_video: R('Check a video'),
+  get_review_queue: R('Get the review queue'),
+  list_folders: R('List folders and collections'),
+  list_versions: R('List an asset’s versions'),
+  list_share_links: R('List share links'),
+  list_portals: R('List brand portals'),
+  get_upload_link: R('Get an upload link'),
+  push_image_to_figma: W('Send an image to Figma', { destructiveHint: true, openWorldHint: true }),
+  record_figma_placement: W('Record where a block is in Figma', { idempotentHint: true }),
+  save_brand_kit: W('Save the brand kit', { destructiveHint: true }),
+  generate_image: W('Generate an image', { openWorldHint: true }),
+  generate_video: W('Generate a video', { openWorldHint: true }),
+  add_generated_asset: W('Save a design to Mise', { destructiveHint: true, openWorldHint: true }),
+  approve_assets: W('Approve assets', { destructiveHint: true, idempotentHint: true }),
+  delete_assets: W('Delete assets', { destructiveHint: true }),
+  resolve_review_item: W('Resolve a review item', { destructiveHint: true }),
+  update_asset: W('Update an asset', { destructiveHint: true, idempotentHint: true }),
+  move_to_folder: W('Move to a folder', { destructiveHint: true, idempotentHint: true }),
+  create_collection: W('Create a smart collection'),
+  delete_folder_or_collection: W('Delete a folder or collection', { destructiveHint: true }),
+  edit_image: W('Edit an image', { destructiveHint: true }),
+  revert_asset: W('Revert an asset', { destructiveHint: true }),
+  create_share_link: W('Create a share link', { openWorldHint: true }),
+  update_share_link: W('Update a share link', { destructiveHint: true, openWorldHint: true }),
+  save_portal: W('Save a brand portal', { destructiveHint: true, openWorldHint: true }),
+  import_from_urls: W('Import from links', { openWorldHint: true }),
+  upload_files: W('Upload files'),
+  create_brand: W('Create a brand'),
+  brand_kit_from_website: W('Build the brand kit from a website', { destructiveHint: true, openWorldHint: true }),
+  approve_brand_kit: W('Approve the brand kit', { destructiveHint: true, idempotentHint: true }),
+  invite_teammate: W('Invite a teammate', { openWorldHint: true }),
+};
+
+export function listTools() {
+  return [...TOOLS, ...MORE_TOOLS]
+    .filter((t) => MAKERS_ON || !CREATE_TOOLS.has(t.name))
+    .map((t) => {
+      const a = ANNOTATIONS[t.name];
+      if (!a) throw new Error(`Tool ${t.name} has no annotations`);
+      return { ...t, title: a.title, annotations: a };
+    });
+}
 
 export async function callTool(name: string, args: Record<string, any>, ctx: Ctx) {
-  if (!CREATE_ON && CREATE_TOOLS.has(name)) return toolError('Making images and video in Mise isn’t available yet. Use Figma if it’s connected.');
+  if (!MAKERS_ON && CREATE_TOOLS.has(name)) return toolError('Making images and video isn’t part of the Mise connector. Use Figma if it’s connected.');
   args = args || {};
   const refused = await roleGate(name, args, ctx);
   if (refused) return toolError(refused);
@@ -804,7 +872,7 @@ export async function handleMessage(msg: RpcMessage, ctx: Ctx): Promise<object |
       case 'ping':
         return reply({});
       case 'tools/list':
-        return reply({ tools: [...TOOLS, ...MORE_TOOLS].filter((t) => CREATE_ON || !CREATE_TOOLS.has(t.name)) });
+        return reply({ tools: listTools() });
       case 'tools/call': {
         const name = msg.params?.name;
         const result = await callTool(name, msg.params?.arguments || {}, ctx);

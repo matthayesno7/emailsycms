@@ -179,7 +179,7 @@ export const MORE_TOOLS = [
   // ---------- bring things in ----------
   {
     name: 'import_from_urls',
-    description: 'Add images or videos to a workspace from https links (up to 25 at a time), e.g. files the user pasted or a site’s product photos. They’re organised automatically (tags, alt text, brand check). Optional folder. For files on the user’s computer, give them get_upload_link instead.',
+    description: 'Add images or videos to a workspace from https links (up to 25 at a time): images referenced in email HTML or an ESP template, links the user pasted, or a site’s product photos. Mise fetches them itself, so this works without network access on Claude’s side. They’re organised automatically (tags, alt text, brand check). Optional folder. For files the user attached in the chat, use upload_files.',
     inputSchema: {
       type: 'object',
       properties: { workspace_id: ws, urls: { type: 'array', items: { type: 'string' } }, folder: { type: 'string', description: 'Folder name; made if needed.' }, kind: { type: 'string', enum: ['image', 'logo'] } },
@@ -187,8 +187,33 @@ export const MORE_TOOLS = [
     },
   },
   {
+    name: 'upload_files',
+    description: 'Add image or video files to a workspace from their content: pass each file as base64 (up to 20 files and 25 MB per call). Use for files the user attached in the chat or files Claude made. PNG, JPEG, WebP, GIF, SVG, MP4 and WebM; the type is read from the file itself. They’re organised automatically (tags, alt text, brand check). Optional folder.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspace_id: ws,
+        files: {
+          type: 'array', maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              filename: { type: 'string', description: 'Original file name, e.g. hero-winter.jpg. Becomes the asset name.' },
+              data_base64: { type: 'string', description: 'The file’s bytes, base64-encoded (a data: URL also works).' },
+              mime_type: { type: 'string', description: 'Optional; used only if the type can’t be read from the file.' },
+            },
+            required: ['data_base64'], additionalProperties: false,
+          },
+        },
+        folder: { type: 'string', description: 'Folder name; made if needed.' },
+        kind: { type: 'string', enum: ['image', 'logo'] },
+      },
+      required: ['workspace_id', 'files'], additionalProperties: false,
+    },
+  },
+  {
     name: 'get_upload_link',
-    description: 'A link to the brand’s library in Mise where the user can drop files or whole folders from their computer (Claude can’t pass files from the chat to Mise).',
+    description: 'A link to the brand’s library in Mise where the user can drop files or whole folders from their computer, for anything too big or too many for upload_files.',
     inputSchema: { type: 'object', properties: { workspace_id: ws }, required: ['workspace_id'], additionalProperties: false },
   },
   // ---------- set up ----------
@@ -219,9 +244,52 @@ export const MORE_INSTRUCTIONS = `Running Mise from Claude (people don't need to
 - Organise: update_asset, move_to_folder, list_folders, create_collection. Find files with list_assets (query is matched by meaning; since, folder_id and collection_id narrow it).
 - Edit: edit_image for uploaded photos and product photos (crop to a named size, resize, rotate). Designs made in Create are edited in Mise's Create editor (give the user the asset's Mise link); designs made in Figma are edited in Figma and saved back with add_generated_asset and replaces_asset_id. list_versions and revert_asset undo changes.
 - Share: create_share_link, update_share_link, list_share_links, list_portals, save_portal. Confirm what goes out before creating or publishing, then give the user the link.
-- Bring things in: import_from_urls for links; get_upload_link for files on the user's computer.
+- Bring things in: import_from_urls for https links (including the images in email HTML or an ESP template); upload_files for files attached in the chat; get_upload_link for large batches or whole folders on the user's computer.
 - Set up: create_brand, brand_kit_from_website, approve_brand_kit (only when the user approves), invite_teammate.
 - Regular jobs ("every Monday…", "when new products arrive…") run as a scheduled task in Claude that uses these tools, e.g. list_assets with since for what's new, then get_review_queue.`;
+
+// ---------- storing files (import_from_urls and upload_files) ----------
+export const MAX_UPLOAD_FILES = 20;
+export const MAX_UPLOAD_TOTAL = 25_000_000;
+const TYPE_BY_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm' };
+
+// Work out a file's type from its first bytes, so a wrong or missing mime type doesn't matter.
+export function sniffType(buf: Buffer): string | null {
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length >= 6 && /^GIF8[79]a$/.test(buf.subarray(0, 6).toString('latin1'))) return 'image/gif';
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('latin1') === 'ftyp') return 'video/mp4';
+  if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  const head = buf.subarray(0, 1000).toString('utf8').trimStart();
+  if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(head)) return 'image/svg+xml';
+  return null;
+}
+
+async function storeFile(
+  ctx: MoreCtx, db: SupabaseClient, workspaceId: string,
+  f: { buf: Buffer; type: string; filename: string; folderId: string | null; kind?: string; provenance: Record<string, any> },
+): Promise<{ id: string; name: string } | { error: string }> {
+  let type = (f.type || '').split(';')[0].trim().toLowerCase();
+  const ext0 = f.filename.toLowerCase().match(/\.(png|jpe?g|webp|gif|svg|mp4|webm)$/)?.[1];
+  if (!/^(image|video)\//.test(type) && ext0) type = TYPE_BY_EXT[ext0];
+  if (!/^(image\/(png|jpeg|webp|gif|svg\+xml)|video\/(mp4|webm))$/.test(type)) return { error: `not a supported image or video (${f.type || 'unknown type'}); Mise takes PNG, JPEG, WebP, GIF, SVG, MP4 and WebM` };
+  const video = type.startsWith('video/');
+  if (!f.buf.length) return { error: 'the file is empty' };
+  if (f.buf.length > (video ? MAX_IMPORT_BYTES : MAX_IMAGE_BYTES)) return { error: `over the ${Math.round((video ? MAX_IMPORT_BYTES : MAX_IMAGE_BYTES) / 1e6)} MB limit` };
+  const ext = IMAGE_EXT[type] || (type === 'video/webm' ? 'webm' : 'mp4');
+  const path = `${workspaceId}/${crypto.randomUUID()}.${ext}`;
+  await ctx.repo.upload(path, f.buf, type);
+  const size = video ? null : imageSize(f.buf);
+  const images = video ? {} : await uploadEmailCopy(db, workspaceId, f.buf, type);
+  const name = f.filename.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').trim().slice(0, 120) || 'Imported file';
+  const row = await ctx.repo.insertAsset({
+    workspace_id: workspaceId, kind: video ? 'video' : f.kind === 'logo' ? 'logo' : 'image', name, storage_path: path, mime: type, bytes: f.buf.length,
+    width: size?.w ?? null, height: size?.h ?? null, images, folder_id: f.folderId, origin: 'uploaded', status: 'approved', created_by: ctx.userId,
+    provenance: f.provenance,
+  });
+  return { id: row.id, name: row.name };
+}
 
 // ---------- helpers ----------
 function need(ctx: MoreCtx) {
@@ -663,24 +731,38 @@ export async function callMoreTool(name: string, args: Record<string, any>, ctx:
       for (const u of urls) {
         const got = await fetchLimited(u, { accept: 'image/*,video/*', maxBytes: MAX_IMPORT_BYTES, timeoutMs: 30000, fetchImpl: ctx.fetchImpl });
         if ('error' in got) { failed.push({ url: u, why: got.error }); continue; }
-        let type = got.type;
-        const ext0 = new URL(u).pathname.toLowerCase().match(/\.(png|jpe?g|webp|gif|svg|mp4|webm)$/)?.[1];
-        if (!/^(image|video)\//.test(type) && ext0) type = ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm' } as Record<string, string>)[ext0];
-        if (!/image\/(png|jpeg|webp|gif|svg\+xml)|video\/(mp4|webm)/.test(type)) { failed.push({ url: u, why: `not an image or video (${got.type || 'unknown'})` }); continue; }
-        const video = type.startsWith('video/');
-        if (!video && got.buf.length > MAX_IMAGE_BYTES) { failed.push({ url: u, why: 'over 50 MB' }); continue; }
-        const ext = IMAGE_EXT[type] || (type === 'video/webm' ? 'webm' : 'mp4');
-        const path = `${w.ws.id}/${crypto.randomUUID()}.${ext}`;
-        await ctx.repo.upload(path, got.buf, type);
-        const size = video ? null : imageSize(got.buf);
-        const images = video ? {} : await uploadEmailCopy(db, w.ws.id, got.buf, type);
-        const base = decodeURIComponent(new URL(u).pathname.split('/').pop() || 'Imported file').replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').trim().slice(0, 120) || 'Imported file';
-        const row = await ctx.repo.insertAsset({
-          workspace_id: w.ws.id, kind: video ? 'video' : args.kind === 'logo' ? 'logo' : 'image', name: base, storage_path: path, mime: type, bytes: got.buf.length,
-          width: size?.w ?? null, height: size?.h ?? null, images, folder_id: folderId, origin: 'uploaded', status: 'approved', created_by: ctx.userId,
+        const r = await storeFile(ctx, db, w.ws.id, {
+          buf: got.buf, type: got.type, filename: decodeURIComponent(new URL(u).pathname.split('/').pop() || ''), folderId, kind: args.kind,
           provenance: { via: 'claude_import', imported_from: u.slice(0, 500), at: new Date().toISOString() },
         });
-        added.push({ id: row.id, name: row.name });
+        if ('error' in r) failed.push({ url: u, why: r.error }); else added.push(r);
+      }
+      return text({ ok: !!added.length, added, failed, note: added.length ? 'Mise is organising them now (tags, alt text, brand check). New possible duplicates show up in the review queue.' : undefined });
+    }
+    case 'upload_files': {
+      const w = await workspace(ctx, args.workspace_id);
+      if ('error' in w) return toolError(w.error);
+      const db = need(ctx);
+      const files = Array.isArray(args.files) ? args.files : [];
+      if (!files.length) return toolError('Pass files as a list of { filename, data_base64 } (base64 of the file’s bytes; a data: URL also works).');
+      if (files.length > MAX_UPLOAD_FILES) return toolError(`Up to ${MAX_UPLOAD_FILES} files per call. Send the rest in another call.`);
+      let folderId: string | null = null;
+      if (args.folder) { const f = await folderFor(ctx, w.ws.id, undefined, args.folder); if ('error' in f) return toolError(f.error); folderId = f.id; }
+      const added: any[] = [], failed: any[] = [];
+      let total = 0;
+      for (const [i, f] of files.entries()) {
+        const filename = String(f?.filename || `file ${i + 1}`).slice(0, 200);
+        const raw = String(f?.data_base64 || '').replace(/^data:[^;,]*;base64,/i, '').replace(/\s+/g, '');
+        if (!raw) { failed.push({ filename, why: 'data_base64 is empty' }); continue; }
+        if (!/^[A-Za-z0-9+/_-]+=*$/.test(raw)) { failed.push({ filename, why: 'data_base64 is not valid base64' }); continue; }
+        const buf = Buffer.from(raw, 'base64');
+        total += buf.length;
+        if (total > MAX_UPLOAD_TOTAL) { failed.push({ filename, why: `over the ${Math.round(MAX_UPLOAD_TOTAL / 1e6)} MB limit for one call; send it in another call` }); continue; }
+        const r = await storeFile(ctx, db, w.ws.id, {
+          buf, type: sniffType(buf) || String(f?.mime_type || ''), filename, folderId, kind: args.kind,
+          provenance: { via: 'claude_upload', filename, at: new Date().toISOString() },
+        });
+        if ('error' in r) failed.push({ filename, why: r.error }); else added.push(r);
       }
       return text({ ok: !!added.length, added, failed, note: added.length ? 'Mise is organising them now (tags, alt text, brand check). New possible duplicates show up in the review queue.' : undefined });
     }

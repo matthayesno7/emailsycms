@@ -9,6 +9,15 @@ order: 1
 
 The Mise connector gives Claude your brand kit and assets, lets it [[create]]make designs, photos and video with Mise[[/create]][[nocreate]]put your files into Figma[[/nocreate]], and gives it a place to save what it makes. Set it up once per person.
 
+## The quickest way: sign in from Claude
+1. In Claude, open **Settings → Connectors** (or **Customize → Connectors**), search for **Mise** and click **Connect**.
+2. Sign in to Mise (or create your account) and click **Allow**.
+3. **Start a new chat.** Connectors load when a chat starts.
+
+That's it: no link to copy. Claude gets the same access you have in each brand. To disconnect, remove Mise in Claude's connector settings, or turn off **Claude (signed in)** under Settings → **Claude** → **Your links** in Mise.
+
+The steps below are the other way to connect: a personal link, for Claude Code, other AI tools, or if you prefer a link.
+
 ## 1. Create your Mise link
 Settings → **Claude** → **Create my link**. Copy the link straight away: it's **shown once**. It's personal, so treat it like a password.
 
@@ -36,7 +45,10 @@ Any tool that supports MCP connectors over HTTP (for example Cursor or Codex) ca
 ## 3. Optional: Figma
 If your team designs in Figma, add the **Figma** connector too (from Claude's connector directory, or `claude mcp add -s user --transport http figma https://mcp.figma.com/mcp` in Claude Code, then sign in through `/mcp`). See [Using Mise with Figma](figma).
 
-## 4. Try it
+## 4. Bring in images from emails and files
+Share an email's HTML, an ESP template or image files in a chat and Claude offers to add the images to your Mise library: it imports them into a folder, and Mise tags them, writes alt text and checks them against your brand kit. Images linked from HTML are fetched by Mise itself; files you attach in the chat are uploaded directly (up to 20 files and 25 MB at a time; use the upload link for bigger batches). Say "always add images to Mise" and Claude will do it without asking.
+
+## 5. Try it
 In a new chat, ask: "Show me my Mise brand kit." Then try "Make a LinkedIn post for our new arrivals and save it to Mise."
 
 ## Your links
@@ -47,6 +59,7 @@ A link reaches every brand you're a member of, with your role in each.
 ## Problems
 | What happens | What to do |
 |---|---|
+| Claude asks you to sign in to Mise again | Your sign-in was turned off in Mise or not used for 90 days. Click **Connect** in Claude's connector settings and sign in again. |
 | Claude doesn't mention Mise or its tools | Start a **new chat** (or restart Claude Code). Check the connector is switched on in that chat. |
 | "This connector link is not valid. Create a new one in Mise → Claude connector." | The link was turned off or mistyped. Create a new link and replace it in Claude. |
 | Claude Code shows mise as **failed** or **needs authentication** | The link is wrong or turned off. Run `claude mcp remove -s user mise`, create a new link in Mise, and add it again. |
