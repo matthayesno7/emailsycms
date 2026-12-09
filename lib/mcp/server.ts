@@ -46,7 +46,8 @@ export type Ctx = { repo: Repo; userId: string; fetchImpl?: typeof fetch; db?: a
 export const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // Without Figma, Mise's own image and video makers do the making; they're part of Create, so they're off while Create is.
-const NO_FIGMA_ROUTE = CREATE_ON && process.env.MISE_MCP_MAKERS === 'on'
+export const MAKERS_ON = CREATE_ON && process.env.MISE_MCP_MAKERS === 'on';
+const NO_FIGMA_ROUTE = MAKERS_ON
   ? `- No Figma (no file, or no Figma connector): make new photography and finished single images with generate_image. Mise picks the right model for the job from purpose: product (a real product in a new scene; pass the product photo in reference_asset_ids so it stays exact), text (exact words on the image, hero shots; counts as 2 designs), quick (fast variations, up to 4 at once, no references). Leave it on auto when unsure. For layouts like email heroes and social posts with live text, suggest Mise Studio (Create → Describe it), which designs three on-brand options in seconds. Never tell the user they need Figma.
 - Video: generate_video makes a short clip with sound (4–8 seconds) from a description, or animates a product photo or finished design (reference_asset_id). It counts as 10 Studio designs, so confirm before making several. It takes a minute or two: call check_video with the job_id it returns. Audio on its own (voiceover, music) isn't something Mise makes yet; say so plainly.`
   : `- No Figma (no file, or no Figma connector): Mise doesn't make new images or video itself yet. Work from the brand kit and the library's approved assets, and suggest connecting Figma (and a Figma file in Mise's workspace settings) for designs and new imagery.`;
@@ -63,22 +64,19 @@ Creating a brand kit from a Figma email design system (the user asks to set up, 
 Never invent values: leave a role empty rather than guess. Email Love design systems keep their foundations in variables (colour/brand/*, typography/*); treat those names as the strongest signal.
 Building from a website instead happens in Mise itself (Brand kit → From your website); suggest that when the user has no design system.
 
-Where assets come from: each asset has an origin: uploaded (added by the team), product_feed (from the product feed, keyed by PID) or generated (made by AI), and a status: approved or draft. Generated assets start as drafts and carry provenance (prompt, model, source product). Images you create for a workspace go into the library with add_generated_asset; a person approves them in Mise, so never describe a draft as approved. Prefer approved assets when building emails; use drafts only when the user asks for them.
+Where assets come from: each asset has an origin: uploaded (added by the team), product_feed (from the product feed, keyed by PID) or generated (made by AI), and a status: approved or draft. Generated assets start as drafts and carry provenance (prompt, model, source product). Designs you finish in Figma go into the library with save_design; a person approves them in Mise, so never describe a draft as approved. Prefer approved assets when building emails; use drafts only when the user asks for them.
 
 No longer available: an asset can be archived, expired (its licence or usage rights ran out) or obsolete (superseded, e.g. an old logo). list_assets leaves these out unless include_unavailable is true; get_asset marks them with availability, reason and use_instead. Never use an unavailable asset in new work: use its replacement (use_instead) or ask the user.
 
-Making things. Mise holds the brand and the source assets. Check get_brand_kit and whether the brand has a Figma file (list_workspaces → figma_file) and whether the Figma connector is available to you, then pick the route:
+Building with Mise. Mise holds the brand and the source assets; Mise itself doesn't generate images or video. Check get_brand_kit and whether the brand has a Figma file (list_workspaces → figma_file) and whether the Figma connector is available to you, then pick the route:
 ${NO_FIGMA_ROUTE}
-With Figma, the Figma connector does the making:
-- Designs (banners, social posts, ads, slides): build them in Figma from the brand kit and Mise assets (push_image_to_figma), headline as live text, then save the finished frame with add_generated_asset.
-- New imagery (a product in a new scene, a seasonal backdrop, a cut-out): use Figma's Weave models. weave_find_model (e.g. "nano banana 2" for images), pass the product photo's image_url from get_asset as the reference image, and describe the scene using the brand kit's imagery.style and do/don't rules. Never alter the product itself: say so in the prompt, and prefer compositing the real cut-out over a generated scene in Figma when the product must be exact. Weave runs cost the user credits: always quote the cost and get an explicit yes before running.
-- Video: either a Weave video model (e.g. "veo 3") from a product image, or animate a Figma frame and export it with export_video (MP4). Save the MP4 with add_generated_asset (kind video).
-- When the result is finished, offer to save it to Mise with add_generated_asset; once saved, tell the user it's waiting for approval there.
-The user can pick ready-made requests from this server's prompts (the Mise prompt library). A request may contain a blank like [product] or [image]: find the best candidates in Mise (search_products, list_assets) and ask the user to pick, showing a few options, rather than guessing.
+With Figma, build in Figma using Mise's assets:
+- Designs (banners, social posts, email sections, slides): build them in Figma from the brand kit and existing Mise assets (push_image_to_figma), headline as live text, then save the finished frame with save_design.
+- When the result is finished, offer to save it to Mise with save_design; once saved, tell the user it's waiting for approval there.
 
-Designs made in Mise Studio (provenance.via "studio") carry their layout in provenance.spec: layers with x, y, w, h as percentages of the canvas (provenance.size), text sizes as a percentage of the canvas width, and colours as brand kit roles. To rebuild one in Figma: make a frame at provenance.size, map each layer to a Figma layer (images via push_image_to_figma with the layer's asset id, rectangles with the role's brand kit colour, text as live text in the kit's fonts, the button in the kit's button style), then save it back with add_generated_asset if the user changed it.
-
-Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): call Figma's download_assets on the finished frame, take its export URL (a temporary https link) and pass it straight to add_generated_asset as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short description of the brief as prompt. Offer this as the last step when you finish an image for a workspace (do it straight away if the user has said to always save to Mise), and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
+${MAKERS_ON ? `Designs made in Mise Studio (provenance.via "studio") carry their layout in provenance.spec: layers with x, y, w, h as percentages of the canvas (provenance.size), text sizes as a percentage of the canvas width, and colours as brand kit roles. To rebuild one in Figma: make a frame at provenance.size, map each layer to a Figma layer (images via push_image_to_figma with the layer's asset id, rectangles with the role's brand kit colour, text as live text in the kit's fonts, the button in the kit's button style), then save it back with save_design if the user changed it.
+` : ''}
+Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): call Figma's download_assets on the finished frame, take its export URL (a temporary https link) and pass it straight to save_design as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short description of the brief as prompt. Offer this as the last step when you finish an image for a workspace (do it straight away if the user has said to always save to Mise), and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
 
 What each kind of asset becomes in Figma:
 - image and logo: stay images. Place them with push_image_to_figma; never add text to them.
@@ -293,21 +291,19 @@ const TOOLS = [
     },
   },
   {
-    name: 'add_generated_asset',
-    description: 'Save a finished image you made into a workspace\'s library as a draft, with where it came from: a design you built in Figma (pass the export URL from Figma\'s download_assets), or an image from an image model. Pass an https URL of the image; the Mise server downloads it, so the file never passes through you. A person approves it in Mise.',
+    name: 'save_design',
+    description: 'Save a finished design you built in Figma (a banner, a social image, an email section) into a workspace\'s library as a draft. Pass the export URL from Figma\'s download_assets; the Mise server downloads it, so the file never passes through you. A person approves it in Mise.',
     inputSchema: {
       type: 'object',
       properties: {
         workspace_id: { type: 'string' },
         image_url: { type: 'string', description: 'https URL of the file: PNG, JPEG, WebP or GIF image, or MP4/WebM video.' },
         name: { type: 'string' },
-        kind: { type: 'string', enum: ['image', 'logo', 'video'], default: 'image', description: 'video for MP4/WebM files (e.g. from export_video or a Weave video model).' },
+        kind: { type: 'string', enum: ['image', 'logo', 'video'], default: 'image', description: 'video for an MP4/WebM exported from Figma.' },
         alt: { type: 'string', description: 'Alt text for email.' },
-        prompt: { type: 'string', description: 'The prompt or brief used to make it.' },
-        model: { type: 'string', description: 'The model or tool that made it, e.g. "Figma" for a design you built there.' },
-        source_product_pid: { type: 'string', description: 'PID of the product it was made from, if any.' },
-        source_asset_ids: { type: 'array', items: { type: 'string' }, description: 'Mise assets used as inputs (product photo, reference images).' },
-        style: { type: 'string', description: 'Short style label, e.g. "studio, warm light".' },
+        prompt: { type: 'string', description: 'A short description of what the design is for, e.g. "Spring sale email header".' },
+        source_product_pid: { type: 'string', description: 'PID of the product it features, if any.' },
+        source_asset_ids: { type: 'array', items: { type: 'string' }, description: 'Mise assets used in the design.' },
         figma_file_key: { type: 'string', description: 'If it was designed in Figma: the file key.' },
         figma_node_id: { type: 'string', description: 'If it was designed in Figma: the frame\'s node id.' },
         replaces_asset_id: { type: 'string', description: 'When you changed an existing Mise asset (e.g. new copy on a Figma banner): its id. The file becomes a new version of that asset instead of a new asset; the old version is kept and its tags, folder and links stay.' },
@@ -406,7 +402,7 @@ async function blockImages(ctx: Ctx, a: AssetRow) {
 
 // What each writing tool needs (lib/roles.ts). Reading tools need only membership.
 const TOOL_LEVEL: Record<string, keyof typeof can> = {
-  generate_image: 'add', generate_video: 'add', add_generated_asset: 'add', import_from_urls: 'add', upload_files: 'add', create_upload_urls: 'add', get_upload_link: 'add', record_figma_placement: 'add',
+  generate_image: 'add', generate_video: 'add', save_design: 'add', import_from_urls: 'add', upload_files: 'add', create_upload_urls: 'add', get_upload_link: 'add', record_figma_placement: 'add',
   save_brand_kit: 'manage', brand_kit_from_website: 'manage', approve_assets: 'manage', delete_assets: 'manage', resolve_review_item: 'manage',
   update_asset: 'manage', move_to_folder: 'manage', create_collection: 'manage', delete_folder_or_collection: 'manage', edit_image: 'manage',
   revert_asset: 'manage', create_share_link: 'manage', update_share_link: 'manage', save_portal: 'manage',
@@ -417,7 +413,7 @@ const TOOL_LEVEL: Record<string, keyof typeof can> = {
 async function roleGate(name: string, args: Record<string, any>, ctx: Ctx): Promise<string | null> {
   let level = TOOL_LEVEL[name];
   if (!level) return null;
-  if (name === 'add_generated_asset' && args.replaces_asset_id) level = 'manage';
+  if (name === 'save_design' && args.replaces_asset_id) level = 'manage';
   let wsId: string | null = typeof args.workspace_id === 'string' ? args.workspace_id : null;
   if (!wsId) {
     const assetId = [args.asset_id, args.replaces_asset_id, ...(Array.isArray(args.asset_ids) ? args.asset_ids : [])].find((x) => typeof x === 'string');
@@ -442,7 +438,6 @@ async function roleGate(name: string, args: Record<string, any>, ctx: Ctx): Prom
 // doesn't accept connectors that generate images or video with AI models, so the listed connector
 // leaves them out even when Create is on in the app.
 const CREATE_TOOLS = new Set(['generate_image', 'generate_video', 'check_video']);
-export const MAKERS_ON = CREATE_ON && process.env.MISE_MCP_MAKERS === 'on';
 
 // MCP tool annotations: a readable title, and hints Claude uses to decide what needs the user's OK.
 // readOnly: only reads. destructive: can change or remove something that already exists.
@@ -471,7 +466,7 @@ export const ANNOTATIONS: Record<string, Hints> = {
   save_brand_kit: W('Save the brand kit', { destructiveHint: true }),
   generate_image: W('Generate an image', { openWorldHint: true }),
   generate_video: W('Generate a video', { openWorldHint: true }),
-  add_generated_asset: W('Save a design to Mise', { destructiveHint: true, openWorldHint: true }),
+  save_design: W('Save a design to Mise', { destructiveHint: true, openWorldHint: true }),
   approve_assets: W('Approve assets', { destructiveHint: true, idempotentHint: true }),
   delete_assets: W('Delete assets', { destructiveHint: true }),
   resolve_review_item: W('Resolve a review item', { destructiveHint: true }),
@@ -503,6 +498,7 @@ export function listTools() {
 }
 
 export async function callTool(name: string, args: Record<string, any>, ctx: Ctx) {
+  if (name === 'add_generated_asset') name = 'save_design'; // old name, kept for existing chats
   if (!MAKERS_ON && CREATE_TOOLS.has(name)) return toolError('Making images and video isn’t part of the Mise connector. Use Figma if it’s connected.');
   args = args || {};
   const refused = await roleGate(name, args, ctx);
@@ -770,7 +766,7 @@ export async function callTool(name: string, args: Record<string, any>, ctx: Ctx
       if (!r.ready) return text({ ok: true, ready: false, next: 'Still making. Check again in about 30 seconds.' });
       return text({ ok: true, ready: true, asset: { ...publicAsset(r.asset.row, w.ws), video_url: r.asset.url }, next: 'Saved as a draft in Mise for the team to approve.' });
     }
-    case 'add_generated_asset': {
+    case 'save_design': {
       const w = await ownWorkspace(ctx, args.workspace_id);
       if ('error' in w) return toolError(w.error);
       let kind = args.kind === 'logo' ? 'logo' : args.kind === 'video' ? 'video' : 'image';
@@ -865,7 +861,7 @@ export async function handleMessage(msg: RpcMessage, ctx: Ctx): Promise<object |
         const asked = msg.params?.protocolVersion;
         return reply({
           protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
-          capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+          capabilities: MAKERS_ON ? { tools: { listChanged: false }, prompts: { listChanged: false } } : { tools: { listChanged: false } },
           serverInfo: { name: 'mise-dam', title: 'Mise DAM', version: '0.4.0', websiteUrl: 'https://misedam.com' },
           instructions: INSTRUCTIONS,
         });
@@ -884,7 +880,7 @@ export async function handleMessage(msg: RpcMessage, ctx: Ctx): Promise<object |
         return reply({ resources: [] });
       case 'prompts/list':
         return reply({
-          prompts: PROMPTS.map((p) => ({
+          prompts: (MAKERS_ON ? PROMPTS : []).map((p) => ({
             name: p.id,
             title: p.title,
             description: `${p.format} · ${p.uses.map((u) => USE_LABEL[u]).join(' + ')}`,
@@ -896,7 +892,7 @@ export async function handleMessage(msg: RpcMessage, ctx: Ctx): Promise<object |
           })),
         });
       case 'prompts/get': {
-        const p = PROMPTS.find((x) => x.id === msg.params?.name);
+        const p = MAKERS_ON ? PROMPTS.find((x) => x.id === msg.params?.name) : undefined;
         if (!p) return fail(-32602, `Unknown prompt: ${msg.params?.name}`);
         const a = msg.params?.arguments || {};
         const ws = await ctx.repo.workspacesForUser(ctx.userId);

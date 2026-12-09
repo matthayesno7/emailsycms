@@ -105,7 +105,7 @@ export const MORE_TOOLS = [
   // ---------- edit ----------
   {
     name: 'edit_image',
-    description: 'Crop, resize, rotate, flip or brighten an uploaded photo, logo or product photo, on the server. Use a named size (preset) or width and height; crops keep the focal point in view. Saves a new version (the old one is kept) or a copy. Not for designs made in Create (they’re edited in Mise’s Create editor) or in Figma (edit the frame in Figma and save it back with add_generated_asset and replaces_asset_id).',
+    description: 'Crop, resize, rotate, flip or brighten an uploaded photo, logo or product photo, on the server. Use a named size (preset) or width and height; crops keep the focal point in view. Saves a new version (the old one is kept) or a copy. Not for designs made in Create (they’re edited in Mise’s Create editor) or in Figma (edit the frame in Figma and save it back with save_design and replaces_asset_id).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -248,7 +248,7 @@ export const MORE_TOOLS = [
 export const MORE_INSTRUCTIONS = `Running Mise from Claude (people don't need to open the app):
 - Review: get_review_queue shows what needs a person. Show it simply (drafts first) and let the user decide: approve_assets, delete_assets (always confirm first), resolve_review_item. Approving, deleting and anything public is the user's call, never yours alone.
 - Organise: update_asset, move_to_folder, list_folders, create_collection. Find files with list_assets (query is matched by meaning; since, folder_id and collection_id narrow it).
-- Edit: edit_image for uploaded photos and product photos (crop to a named size, resize, rotate). Designs made in Create are edited in Mise's Create editor (give the user the asset's Mise link); designs made in Figma are edited in Figma and saved back with add_generated_asset and replaces_asset_id. list_versions and revert_asset undo changes.
+- Edit: edit_image for uploaded photos and product photos (crop to a named size, resize, rotate). Designs made in Create are edited in Mise's Create editor (give the user the asset's Mise link); designs made in Figma are edited in Figma and saved back with save_design and replaces_asset_id. list_versions and revert_asset undo changes.
 - Share: create_share_link, update_share_link, list_share_links, list_portals, save_portal. Confirm what goes out before creating or publishing, then give the user the link.
 - Bring things in: import_from_urls for https links (including the images in email HTML or an ESP template). For files (attached in the chat, or on a machine you can run commands on): if you can run commands with network access, create_upload_urls and send each file with curl; otherwise get_upload_link with the folder and count, and give the user the link (one drag, then they're in). upload_files only for small files (under 100 KB) whose content you already have as text. Never try to type out a photo as base64.
 - Set up: create_brand, brand_kit_from_website, approve_brand_kit (only when the user approves), invite_teammate.
@@ -572,7 +572,7 @@ export async function callMoreTool(name: string, args: Record<string, any>, ctx:
       if (!['image', 'logo', 'product'].includes(a.kind) || !a.storage_path) return toolError(`“${a.name}” has no photo to edit.`);
       const m = madeIn(a);
       if (m === 'create') return toolError(`“${a.name}” was made in Create, so it’s edited in Mise’s Create editor with its layout live: ${link(ctx, `?asset=${a.id}`)}`);
-      if (m === 'figma') return toolError(`“${a.name}” was made in Figma, so it’s edited in Figma: change the frame there, then save it back with add_generated_asset and replaces_asset_id "${a.id}".`);
+      if (m === 'figma') return toolError(`“${a.name}” was made in Figma, so it’s edited in Figma: change the frame there, then save it back with save_design and replaces_asset_id "${a.id}".`);
       const kitRow = await ctx.repo.getBrandKit(a.workspace_id);
       const presets = sizePresets(Number(kitRow?.kit?.layout?.width) || 600, Array.isArray(kitRow?.kit?.presets) ? kitRow!.kit.presets : []);
       const e: ServerEdit = { focus: a.focus || null };
