@@ -32,7 +32,7 @@ export const MORE_TOOLS = [
   // ---------- review ----------
   {
     name: 'get_review_queue',
-    description: 'What needs a person in Mise: drafts waiting for approval (made with Claude or Create), possible duplicates, off-brand files, files Mise couldn’t organise, products without a photo and an unapproved brand kit, plus what Mise did this week. Call it when the user asks what needs them, for a morning check-in, or before tidying up. Omit workspace_id for every brand.',
+    description: 'What needs a person in Mise: drafts waiting for approval (designs saved from Figma), possible duplicates, off-brand files, files Mise couldn’t organise, products without a photo and an unapproved brand kit, plus what Mise did this week. Call it when the user asks what needs them, for a morning check-in, or before tidying up. Omit workspace_id for every brand.',
     inputSchema: { type: 'object', properties: { workspace_id: ws }, additionalProperties: false },
   },
   {
@@ -105,7 +105,7 @@ export const MORE_TOOLS = [
   // ---------- edit ----------
   {
     name: 'edit_image',
-    description: 'Crop, resize, rotate, flip or brighten an uploaded photo, logo or product photo, on the server. Use a named size (preset) or width and height; crops keep the focal point in view. Saves a new version (the old one is kept) or a copy. Not for designs made in Create (they’re edited in Mise’s Create editor) or in Figma (edit the frame in Figma and save it back with save_design and replaces_asset_id).',
+    description: 'Crop, resize, rotate, flip or brighten an uploaded photo, logo or product photo, on the server. Use a named size (preset) or width and height; crops keep the focal point in view. Saves a new version (the old one is kept) or a copy. Not for designs built in Figma (edit the frame in Figma and save it back with save_design and replaces_asset_id).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -248,7 +248,7 @@ export const MORE_TOOLS = [
 export const MORE_INSTRUCTIONS = `Running Mise from Claude (people don't need to open the app):
 - Review: get_review_queue shows what needs a person. Show it simply (drafts first) and let the user decide: approve_assets, delete_assets (always confirm first), resolve_review_item. Approving, deleting and anything public is the user's call, never yours alone.
 - Organise: update_asset, move_to_folder, list_folders, create_collection. Find files with list_assets (query is matched by meaning; since, folder_id and collection_id narrow it).
-- Edit: edit_image for uploaded photos and product photos (crop to a named size, resize, rotate). Designs made in Create are edited in Mise's Create editor (give the user the asset's Mise link); designs made in Figma are edited in Figma and saved back with save_design and replaces_asset_id. list_versions and revert_asset undo changes.
+- Edit: edit_image for uploaded photos and product photos (crop to a named size, resize, rotate). Designs built in Figma are edited in Figma and saved back with save_design and replaces_asset_id. list_versions and revert_asset undo changes.
 - Share: create_share_link, update_share_link, list_share_links, list_portals, save_portal. Confirm what goes out before creating or publishing, then give the user the link.
 - Bring things in: import_from_urls for https links (including the images in email HTML or an ESP template). For files (attached in the chat, or on a machine you can run commands on): if you can run commands with network access, create_upload_urls and send each file with curl; otherwise get_upload_link with the folder and count, and give the user the link (one drag, then they're in). upload_files only for small files (under 100 KB) whose content you already have as text. Never try to type out a photo as base64.
 - Set up: create_brand, brand_kit_from_website, approve_brand_kit (only when the user approves), invite_teammate.

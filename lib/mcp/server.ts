@@ -50,11 +50,11 @@ export const MAKERS_ON = CREATE_ON && process.env.MISE_MCP_MAKERS === 'on';
 const NO_FIGMA_ROUTE = MAKERS_ON
   ? `- No Figma (no file, or no Figma connector): make new photography and finished single images with generate_image. Mise picks the right model for the job from purpose: product (a real product in a new scene; pass the product photo in reference_asset_ids so it stays exact), text (exact words on the image, hero shots; counts as 2 designs), quick (fast variations, up to 4 at once, no references). Leave it on auto when unsure. For layouts like email heroes and social posts with live text, suggest Mise Studio (Create → Describe it), which designs three on-brand options in seconds. Never tell the user they need Figma.
 - Video: generate_video makes a short clip with sound (4–8 seconds) from a description, or animates a product photo or finished design (reference_asset_id). It counts as 10 Studio designs, so confirm before making several. It takes a minute or two: call check_video with the job_id it returns. Audio on its own (voiceover, music) isn't something Mise makes yet; say so plainly.`
-  : `- No Figma (no file, or no Figma connector): Mise doesn't make new images or video itself yet. Work from the brand kit and the library's approved assets, and suggest connecting Figma (and a Figma file in Mise's workspace settings) for designs and new imagery.`;
+  : `- No Figma (no file, or no Figma connector): work from the brand kit and the library's approved assets, and suggest connecting Figma (and a Figma file in Mise's workspace settings) for building designs.`;
 
-const INSTRUCTIONS = `Mise is the brand's creative library for Claude: its brand kit, logos, images, product feed and email blocks, plus everything made with Claude. Work from these, make things in Figma, and save what you make back here.
+const INSTRUCTIONS = `Mise is the brand's creative library for Claude: its brand kit, logos, images, product feed and email blocks, plus finished designs your team saves from Figma. Work from these, build in Figma, and save finished designs back here.
 
-Brand kit: each workspace has one brand kit: colours by role, fonts with email-safe fallbacks, button style, content width, logos, imagery style and voice. Call get_brand_kit before building or generating anything for a workspace and follow it; never guess colours or fonts the kit gives you. A draft kit hasn't been approved by the team yet: use it, but mention that.
+Brand kit: each workspace has one brand kit: colours by role, fonts with email-safe fallbacks, button style, content width, logos, imagery style and voice. Call get_brand_kit before building anything for a workspace and follow it; never guess colours or fonts the kit gives you. A draft kit hasn't been approved by the team yet: use it, but mention that.
 
 Creating a brand kit from a Figma email design system (the user asks to set up, build or import their brand kit from Figma):
 1. Read the file with the Figma connector: get_variable_defs for colour and number variables, search_design_system or get_metadata for text styles and the button component, and get_screenshot of the foundations page or a finished email.
@@ -64,11 +64,11 @@ Creating a brand kit from a Figma email design system (the user asks to set up, 
 Never invent values: leave a role empty rather than guess. Email Love design systems keep their foundations in variables (colour/brand/*, typography/*); treat those names as the strongest signal.
 Building from a website instead happens in Mise itself (Brand kit → From your website); suggest that when the user has no design system.
 
-Where assets come from: each asset has an origin: uploaded (added by the team), product_feed (from the product feed, keyed by PID) or generated (made by AI), and a status: approved or draft. Generated assets start as drafts and carry provenance (prompt, model, source product). Designs you finish in Figma go into the library with save_design; a person approves them in Mise, so never describe a draft as approved. Prefer approved assets when building emails; use drafts only when the user asks for them.
+Where assets come from: each asset has an origin: uploaded (added by the team), product_feed (from the product feed, keyed by PID) or saved (a finished design saved into Mise, e.g. from Figma), and a status: approved or draft. Saved designs start as drafts and record where they came from (Figma file and frame, the assets used). Designs you finish in Figma go into the library with save_design; a person approves them in Mise, so never describe a draft as approved. Prefer approved assets when building emails; use drafts only when the user asks for them.
 
 No longer available: an asset can be archived, expired (its licence or usage rights ran out) or obsolete (superseded, e.g. an old logo). list_assets leaves these out unless include_unavailable is true; get_asset marks them with availability, reason and use_instead. Never use an unavailable asset in new work: use its replacement (use_instead) or ask the user.
 
-Building with Mise. Mise holds the brand and the source assets; Mise itself doesn't generate images or video. Check get_brand_kit and whether the brand has a Figma file (list_workspaces → figma_file) and whether the Figma connector is available to you, then pick the route:
+Building with Mise. Mise holds the brand and the source assets: it stores, organises and shares media, and doesn't create it. Check get_brand_kit and whether the brand has a Figma file (list_workspaces → figma_file) and whether the Figma connector is available to you, then pick the route:
 ${NO_FIGMA_ROUTE}
 With Figma, build in Figma using Mise's assets:
 - Designs (banners, social posts, email sections, slides): build them in Figma from the brand kit and existing Mise assets (push_image_to_figma), headline as live text, then save the finished frame with save_design.
@@ -76,7 +76,7 @@ With Figma, build in Figma using Mise's assets:
 
 ${MAKERS_ON ? `Designs made in Mise Studio (provenance.via "studio") carry their layout in provenance.spec: layers with x, y, w, h as percentages of the canvas (provenance.size), text sizes as a percentage of the canvas width, and colours as brand kit roles. To rebuild one in Figma: make a frame at provenance.size, map each layer to a Figma layer (images via push_image_to_figma with the layer's asset id, rectangles with the role's brand kit colour, text as live text in the kit's fonts, the button in the kit's button style), then save it back with save_design if the user changed it.
 ` : ''}
-Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): call Figma's download_assets on the finished frame, take its export URL (a temporary https link) and pass it straight to save_design as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short description of the brief as prompt. Offer this as the last step when you finish an image for a workspace (do it straight away if the user has said to always save to Mise), and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
+Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): call Figma's download_assets on the finished frame, take its export URL (a temporary https link) and pass it straight to save_design as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short note of what the design is for as brief. Offer this as the last step when you finish an image for a workspace (do it straight away if the user has said to always save to Mise), and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
 
 What each kind of asset becomes in Figma:
 - image and logo: stay images. Place them with push_image_to_figma; never add text to them.
@@ -136,14 +136,14 @@ const TOOLS = [
   },
   {
     name: 'list_assets',
-    description: 'List assets. Filter by workspace, kind (image, logo, product, block), origin, status, format and a plain-words search over names, product IDs, AI descriptions, tags, colours and text in the image (e.g. "woman outdoors blue bag"). Each result has its description, tags, colours and on-brand check when auto-organise has run.',
+    description: 'List assets. Filter by workspace, kind (image, logo, product, block), origin, status, format and a plain-words search over names, product IDs, descriptions, tags, colours and text in the image (e.g. "woman outdoors blue bag"). Each result has its description, tags, colours and on-brand check when auto-organise has run.',
     inputSchema: {
       type: 'object',
       properties: {
         workspace_id: { type: 'string', description: 'Workspace id from list_workspaces. Omit to search all.' },
         kind: { type: 'string', enum: ['image', 'logo', 'video', 'product', 'block'] },
-        origin: { type: 'string', enum: ['uploaded', 'product_feed', 'generated'], description: 'Where the asset came from.' },
-        status: { type: 'string', enum: ['approved', 'draft'], description: 'Generated assets start as drafts until a person approves them.' },
+        origin: { type: 'string', enum: ['uploaded', 'product_feed', 'saved'], description: 'Where the asset came from: uploaded, from the product feed, or a saved design.' },
+        status: { type: 'string', enum: ['approved', 'draft'], description: 'Saved designs start as drafts until a person approves them.' },
         format: { type: 'string', enum: ['photo', ...IMAGE_TABS.map((t) => t.id)], description: 'Images by what they are for, worked out from their size: photo, email-banner, linkedin-banner, linkedin-post, social-post, story, thumb, display.' },
         query: { type: 'string', description: 'Plain words, searched by meaning: "woman outdoors with a blue bag", "summer lifestyle", "logo on dark background". Best matches first.' },
         since: { type: 'string', description: 'Only files added on or after this date or time (ISO), e.g. for "what’s new since Monday".' },
@@ -222,7 +222,7 @@ const TOOLS = [
   },
   {
     name: 'get_brand_kit',
-    description: 'The workspace\'s brand kit: colours by role (hex), heading and body fonts with web font links and email-safe fallbacks, sizes, button style, content width, logos (with temporary URLs), imagery style and do/don\'t rules, and voice. Also its status (draft or approved), what is missing and anything worth checking. Call this before building or generating anything for a workspace.',
+    description: 'The workspace\'s brand kit: colours by role (hex), heading and body fonts with web font links and email-safe fallbacks, sizes, button style, content width, logos (with temporary URLs), imagery style and do/don\'t rules, and voice. Also its status (draft or approved), what is missing and anything worth checking. Call this before building anything for a workspace.',
     inputSchema: { type: 'object', properties: { workspace_id: { type: 'string' } }, required: ['workspace_id'], additionalProperties: false },
   },
   {
@@ -301,7 +301,7 @@ const TOOLS = [
         name: { type: 'string' },
         kind: { type: 'string', enum: ['image', 'logo', 'video'], default: 'image', description: 'video for an MP4/WebM exported from Figma.' },
         alt: { type: 'string', description: 'Alt text for email.' },
-        prompt: { type: 'string', description: 'A short description of what the design is for, e.g. "Spring sale email header".' },
+        brief: { type: 'string', description: 'A short note of what the design is for, e.g. "Spring sale email header".' },
         source_product_pid: { type: 'string', description: 'PID of the product it features, if any.' },
         source_asset_ids: { type: 'array', items: { type: 'string' }, description: 'Mise assets used in the design.' },
         figma_file_key: { type: 'string', description: 'If it was designed in Figma: the file key.' },
@@ -326,7 +326,7 @@ export function publicAsset(a: AssetRow, ws?: Workspace) {
     name: a.name,
     workspace_id: a.workspace_id,
     workspace: wsName,
-    origin: a.origin || (a.kind === 'product' ? 'product_feed' : 'uploaded'),
+    origin: a.origin === 'generated' ? 'saved' : a.origin || (a.kind === 'product' ? 'product_feed' : 'uploaded'),
     status: a.status || 'approved',
     updated_at: a.updated_at,
   };
@@ -529,7 +529,8 @@ export async function callTool(name: string, args: Record<string, any>, ctx: Ctx
       const kind = name === 'search_products' ? 'product' : args.kind;
       if (kind && !['image', 'logo', 'video', 'product', 'block'].includes(kind)) return toolError('kind must be image, logo, video, product or block.');
       const limit = Math.min(Math.max(Number(args.limit) || (name === 'search_products' ? 20 : 50), 1), 200);
-      if (args.origin && !['uploaded', 'product_feed', 'generated'].includes(args.origin)) return toolError('origin must be uploaded, product_feed or generated.');
+      if (args.origin === 'saved') args.origin = 'generated'; // stored as 'generated' in the database
+      if (args.origin && !['uploaded', 'product_feed', 'generated'].includes(args.origin)) return toolError('origin must be uploaded, product_feed or saved.');
       if (args.status && !['approved', 'draft'].includes(args.status)) return toolError('status must be approved or draft.');
       const narrow = !!(args.format || args.since || args.folder_id || args.collection_id);
       const opts = { kind: args.format ? 'image' : kind, origin: args.origin, status: args.status, limit: narrow ? 1000 : limit };
@@ -767,6 +768,7 @@ export async function callTool(name: string, args: Record<string, any>, ctx: Ctx
       return text({ ok: true, ready: true, asset: { ...publicAsset(r.asset.row, w.ws), video_url: r.asset.url }, next: 'Saved as a draft in Mise for the team to approve.' });
     }
     case 'save_design': {
+      if (args.brief && !args.prompt) args.prompt = args.brief;
       const w = await ownWorkspace(ctx, args.workspace_id);
       if ('error' in w) return toolError(w.error);
       let kind = args.kind === 'logo' ? 'logo' : args.kind === 'video' ? 'video' : 'image';
