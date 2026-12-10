@@ -57,9 +57,9 @@ const INSTRUCTIONS = `Mise is the brand's creative library for Claude: its brand
 Brand kit: each workspace has one brand kit: colours by role, fonts with email-safe fallbacks, button style, content width, logos, imagery style and voice. Call get_brand_kit before building anything for a workspace and follow it; never guess colours or fonts the kit gives you. A draft kit hasn't been approved by the team yet: use it, but mention that.
 
 Creating a brand kit from a Figma email design system (the user asks to set up, build or import their brand kit from Figma):
-1. Read the file with the Figma connector: get_variable_defs for colour and number variables, search_design_system or get_metadata for text styles and the button component, and get_screenshot of the foundations page or a finished email.
+1. Read the file with the Figma connector: its colour and number variables, its text styles and button component, and a screenshot of the foundations page or a finished email.
 2. Map to roles: primary (the signature brand colour), secondary, accent, text, text_muted, background, surface, border, link, button_bg, button_text. Heading and body fonts: family, weight and sizes in px at email scale (if the file is drawn at 2x, halve the sizes). Button: style (filled, outline, underline), radius, padding, weight, case. Content width (usually 600-640).
-3. Logo: if the file has a logo, export it with Figma's download_assets (SVG preferred) and pass the https URL as logo_url, or pass a Mise logo asset id in kit.logos.primary.
+3. Logo: if the file has a logo, export it with the Figma connector's asset export (SVG preferred) and pass the https URL as logo_url, or pass a Mise logo asset id in kit.logos.primary.
 4. Call save_brand_kit with source.figma_url. It is saved as a draft that the team reviews and approves in Mise (Brand kit). Tell the user what you filled in and what the tool reports as missing or worth checking.
 Never invent values: leave a role empty rather than guess. Email Love design systems keep their foundations in variables (colour/brand/*, typography/*); treat those names as the strongest signal.
 Building from a website instead happens in Mise itself (Brand kit → From your website); suggest that when the user has no design system.
@@ -76,7 +76,7 @@ With Figma, build in Figma using Mise's assets:
 
 ${MAKERS_ON ? `Designs made in Mise Studio (provenance.via "studio") carry their layout in provenance.spec: layers with x, y, w, h as percentages of the canvas (provenance.size), text sizes as a percentage of the canvas width, and colours as brand kit roles. To rebuild one in Figma: make a frame at provenance.size, map each layer to a Figma layer (images via push_image_to_figma with the layer's asset id, rectangles with the role's brand kit colour, text as live text in the kit's fonts, the button in the kit's button style), then save it back with save_design if the user changed it.
 ` : ''}
-Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): call Figma's download_assets on the finished frame, take its export URL (a temporary https link) and pass it straight to save_design as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short note of what the design is for as brief. Offer this as the last step when you finish an image for a workspace (do it straight away if the user has said to always save to Mise), and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
+Saving something you designed in Figma back into Mise (a banner, a social image, a finished email section): export the finished frame with the Figma connector's asset export, take its export URL (a temporary https link) and pass it straight to save_design as image_url, with figma_file_key and figma_node_id, the Mise asset ids you used in source_asset_ids, and a short note of what the design is for as brief. Offer this as the last step when you finish an image for a workspace (do it straight away if the user has said to always save to Mise), and tell the user it's waiting for approval in Mise. Never tell the user to export and upload by hand. When you changed an existing Mise asset (the user asked to update one, or Mise sent you its asset id), pass replaces_asset_id so it becomes a new version of that asset rather than a new one.
 
 What each kind of asset becomes in Figma:
 - image and logo: stay images. Place them with push_image_to_figma; never add text to them.
@@ -90,8 +90,8 @@ Mise holds a team's email-ready assets, grouped into brand workspaces: images, l
 Which Figma file: each workspace can have a connected Figma file (figma_file in list_workspaces and in asset results). When the user doesn't give a Figma link, use the connected file of the asset's workspace without asking. A link the user gives always wins. If there is neither, ask for a link once and suggest connecting a file in Mise (Workspace settings).
 
 Putting an image into Figma (with the Figma MCP connected). The default is to ADD it to the canvas; only replace a layer if the user asks for that.
-- Add to the canvas (default): call Figma's upload_assets with count 1 and NO nodeIds. Figma creates a new frame holding the image on the file's current page. Pass its submitUrl to push_image_to_figma. The Mise server uploads the full-size image. Then, if useful, move the new frame next to existing content with use_figma so it isn't hidden under other frames, and tell the user where it is.
-- Replace a layer (only when the user says "replace", "swap" or "put it in/on this layer"): find the target first. Figma's get_metadata with no nodeId reports the user's current selection when the file is open in the Figma desktop app; otherwise use the layer name or link the user gave. Call upload_assets with count 1 and nodeIds [that node], then push_image_to_figma.
+- Add to the canvas (default): ask the Figma connector for one image upload URL without naming a layer. Figma creates a new frame holding the image on the file's current page. Pass its submitUrl to push_image_to_figma. The Mise server uploads the full-size image. Then, if useful, move the new frame next to existing content with the Figma connector so it isn't hidden under other frames, and tell the user where it is.
+- Replace a layer (only when the user says "replace", "swap" or "put it in/on this layer"): find the target first. the Figma connector's file metadata, read without a node, reports the user's current selection when the file is open in the Figma desktop app; otherwise use the layer name or link the user gave. Ask the Figma connector for one image upload URL for that node, then call push_image_to_figma.
 - Never refuse or stall because a selection isn't visible: fall back to adding to the canvas and say so.
 - Prefer push_image_to_figma over downloading and re-uploading images yourself: it sends the full-size original.
 
@@ -108,8 +108,8 @@ The goal is an editable copy of that design, not the flat image with new copy ne
 1. Call get_block_for_figma, then view_image on the block to SEE the design. Read every piece of text exactly as written (headlines, quotes, names, prices, button labels), and note the layout: where the photo sits, columns, alignment, spacing, colours, font sizes and weights, dividers, icons such as star ratings, and the background colour.
 2. Work out the photo region(s) as pixel boxes on the image you viewed (x, y, width, height). A photo region holds only the photo, never text.
 3. In Figma, build ONE component that recreates the layout with auto layout, sized to the design's width in CSS px (image width / 2). Photo regions become rectangles; text becomes live text layers with component text properties; star ratings and simple icons become vectors or characters; solid backgrounds become fills. Use the design system's text styles and colours when they match closely; otherwise match the design's own values.
-4. Photos: call Figma's upload_assets with count 1 and push_image_to_figma for this block with original: false. That uploads the whole design image once. Apply its imageHash to each photo rectangle as an IMAGE fill with scaleMode "CROP" and imageTransform [[w/W, 0, x/W], [0, h/H, y/H]], where (x, y, w, h) is the photo box and (W, H) is the full image size from view_image. Delete the frame upload_assets created once the fills are in place.
-5. Compare your build with get_screenshot against the design and fix differences in layout, text, sizes and colours. Then call record_figma_placement.
+4. Photos: ask the Figma connector for one image upload URL and call push_image_to_figma for this block with original: false. That uploads the whole design image once. Apply its imageHash to each photo rectangle as an IMAGE fill with scaleMode "CROP" and imageTransform [[w/W, 0, x/W], [0, h/H, y/H]], where (x, y, w, h) is the photo box and (W, H) is the full image size from view_image. Delete the frame that upload created once the fills are in place.
+5. Compare a screenshot of your build against the design and fix differences in layout, text, sizes and colours. Then call record_figma_placement.
 If the text is too small to read, say so and ask the user for the copy rather than guessing.
 
 Images in email HTML, templates and attached files. When the user shares email HTML, an ESP template or export, or image files while working on a design system, a migration or a campaign, they often want those images kept in their brand library. Offer it in one sentence ("Want me to add these N images to Mise?"); import straight away only if the user asks or has said to always do it. Then:
@@ -177,12 +177,12 @@ const TOOLS = [
   },
   {
     name: 'push_image_to_figma',
-    description: 'Upload an asset\'s full-size image straight from Mise to Figma. First call Figma\'s upload_assets with count 1: without nodeIds to add the image to the canvas as a new frame (the default), or with nodeIds [layer] to fill an existing layer. Pass its submitUrl here. For a block, name the image slot (e.g. "image" or "logo"). Returns Figma\'s response including the imageHash and where the image was placed.',
+    description: 'Upload an asset\'s full-size image straight from Mise to Figma. First ask the Figma connector for one image upload URL: without a layer to add the image to the canvas as a new frame (the default), or for a layer to fill it. Pass that upload URL (submitUrl) here. For a block, name the image slot (e.g. "image" or "logo"). Returns Figma\'s response including the imageHash and where the image was placed.',
     inputSchema: {
       type: 'object',
       properties: {
         asset_id: { type: 'string' },
-        upload_url: { type: 'string', description: 'The submitUrl returned by Figma\'s upload_assets.' },
+        upload_url: { type: 'string', description: 'The upload URL (submitUrl) the Figma connector returned.' },
         slot: { type: 'string', description: 'Block image slot. Defaults to the first image slot.' },
         original: { type: 'boolean', description: 'Send the original upload instead of the email-ready version (the default).' },
       },
@@ -227,7 +227,7 @@ const TOOLS = [
   },
   {
     name: 'save_brand_kit',
-    description: 'Create or update a workspace\'s brand kit, e.g. from a Figma email design system. Saved as a draft for the team to approve in Mise. mode "merge" (default) fills and updates only the values you pass; "replace" starts from empty. Colours are #rrggbb. Logo: pass logo_url (an https image URL such as Figma download_assets output) to import it, or kit.logos.primary with a Mise logo asset id.',
+    description: 'Create or update a workspace\'s brand kit, e.g. from a Figma email design system. Saved as a draft for the team to approve in Mise. mode "merge" (default) fills and updates only the values you pass; "replace" starts from empty. Colours are #rrggbb. Logo: pass logo_url (an https image URL, such as a Figma export link) to import it, or kit.logos.primary with a Mise logo asset id.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -292,7 +292,7 @@ const TOOLS = [
   },
   {
     name: 'save_design',
-    description: 'Save a finished design you built in Figma (a banner, a social image, an email section) into a workspace\'s library as a draft. Pass the export URL from Figma\'s download_assets; the Mise server downloads it, so the file never passes through you. A person approves it in Mise.',
+    description: 'Save a finished design you built in Figma (a banner, a social image, an email section) into a workspace\'s library as a draft. Pass the frame\'s export URL from the Figma connector; the Mise server downloads it, so the file never passes through you. A person approves it in Mise.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -628,11 +628,11 @@ export async function callTool(name: string, args: Record<string, any>, ctx: Ctx
       try {
         url = new URL(String(args.upload_url));
       } catch {
-        return toolError('upload_url is not a valid URL. Pass the submitUrl from Figma\'s upload_assets.');
+        return toolError('upload_url is not a valid URL. Pass the upload URL (submitUrl) from the Figma connector.');
       }
       const host = url.hostname.toLowerCase();
       if (url.protocol !== 'https:' || !(host === 'figma.com' || host.endsWith('.figma.com'))) {
-        return toolError('upload_url must be an https figma.com address from Figma\'s upload_assets.');
+        return toolError('upload_url must be an https figma.com upload URL from the Figma connector.');
       }
       const p = imagePath(a, args.slot, !!args.original);
       if (p.error) return toolError(p.error);
